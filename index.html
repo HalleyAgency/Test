@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Visualizador de Datos desde Google Sheets</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 0; background-color: #f8f9fa; display: flex; flex-direction: column; align-items: center; }
+        header { background-color: #fff; width: 100%; padding: 20px; border-bottom: 1px solid #dee2e6; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        h1 { margin: 0; color: #212529; }
+        main { width: 90%; max-width: 1200px; margin-top: 30px; }
+        #loadingState { padding: 40px; text-align: center; font-size: 1.2em; color: #495057; }
+        #chartContainer { background-color: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 30px; }
+        table { width: 100%; border-collapse: collapse; background-color: #fff; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-radius: 8px; overflow: hidden; }
+        th, td { padding: 15px; border-bottom: 1px solid #dee2e6; text-align: left; }
+        thead th { background-color: #f1f3f5; color: #495057; font-weight: 600; }
+        tbody tr:hover { background-color: #f8f9fa; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Visualizador de Datos desde Google Sheets</h1>
+    </header>
+
+    <main>
+        <div id="loadingState">Cargando datos desde Google Sheets...</div>
+        <div id="visualsContainer" style="display: none;">
+            <h2>Precios por Producto</h2>
+            <div id="chartContainer">
+                <canvas id="priceChart"></canvas>
+            </div>
+            <h2>Tabla de Datos Completa</h2>
+            <div id="tableContainer"></div>
+        </div>
+    </main>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", function() {
+            // URL de la hoja de cálculo publicada en la web
+            const publishedUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTdQSoZAw2E-otrEdgH9fgRJy8S5M5jghbp7td7o03jq8bF7LQ3UVaVY51Z6PJtfNmocWTNxEhDDE3w/pubhtml?gid=726568200&single=true';
+
+            // Función para construir la URL de la API de Visualización
+            function getGvizUrl(url) {
+                const key = url.match(/spreadsheets\/d\/e\/([^\/]+)/)[1];
+                const gid = new URL(url).searchParams.get('gid');
+                return `https://docs.google.com/spreadsheets/d/e/${key}/gviz/tq?gid=${gid}`;
+            }
+
+            const gvizUrl = getGvizUrl(publishedUrl);
+            const loadingState = document.getElementById('loadingState');
+            const visualsContainer = document.getElementById('visualsContainer');
+            let priceChart = null;
+
+            fetch(gvizUrl)
+                .then(res => res.text())
+                .then(text => {
+                    // Extraer el JSON de la respuesta de la API de Visualización
+                    const jsonString = text.match(/google\.visualization\.Query\.setResponse\((.*)\);/s)[1];
+                    const jsonData = JSON.parse(jsonString);
+                    
+                    // Transformar los datos a un formato más amigable (array de objetos)
+                    const headers = jsonData.table.cols.map(col => col.label);
+                    const data = jsonData.table.rows.map(row => {
+                        const obj = {};
+                        row.c.forEach((cell, i) => {
+                            obj[headers[i]] = cell ? cell.v : null;
+                        });
+                        return obj;
+                    });
+
+                    if (data.length > 0) {
+                        loadingState.style.display = 'none';
+                        visualsContainer.style.display = 'block';
+                        generateTable(data);
+                        generateChart(data);
+                    } else {
+                        loadingState.innerText = "Error: La hoja de cálculo está vacía o no se pudo procesar.";
+                    }
+                })
+                .catch(error => {
+                    console.error('Error fetching or parsing data:', error);
+                    loadingState.innerHTML = `<strong>Error al cargar los datos.</strong><br>Este método funciona mejor cuando el archivo HTML está alojado en un servidor web (como GitHub Pages), en lugar de abrirse como un archivo local.<br><br><em>Mensaje técnico: ${error.message}</em>`;
+                });
+
+            function generateTable(data) {
+                const tableContainer = document.getElementById('tableContainer');
+                const headers = Object.keys(data[0]);
+                let table = '<table><thead><tr>';
+                headers.forEach(header => table += `<th>${header}</th>`);
+                table += '</tr></thead><tbody>';
+                data.forEach(row => {
+                    table += '<tr>';
+                    headers.forEach(header => table += `<td>${row[header] !== null ? row[header] : ''}</td>`);
+                    table += '</tr>';
+                });
+                table += '</tbody></table>';
+                tableContainer.innerHTML = table;
+            }
+
+            function generateChart(data) {
+                const ctx = document.getElementById('priceChart').getContext('2d');
+                const labels = data.map(item => item.Producto);
+                const prices = data.map(item => item.PrecioUnitario);
+
+                if (priceChart) priceChart.destroy();
+
+                priceChart = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: 'Precio Unitario',
+                            data: prices,
+                            backgroundColor: 'rgba(0, 123, 255, 0.7)',
+                            borderColor: 'rgba(0, 123, 255, 1)',
+                            borderWidth: 1,
+                            borderRadius: 4
+                        }]
+                    },
+                    options: {
+                        scales: { y: { beginAtZero: true } },
+                        responsive: true,
+                        maintainAspectRatio: false
+                    }
+                });
+            }
+        });
+    </script>
+
+</body>
+</html>
